@@ -1,0 +1,12 @@
+{
+  "image_dir": "/tmp/extracted-alpine-latest/",
+  "syft_version": "v1.32.0",
+  "parallelism": 1,
+  "duration_ms": 4795,
+  "peak_rss_bytes": 368898048,
+  "peak_heap_inuse_bytes": 284778496,
+  "total_alloc_bytes": 4060736776,
+  "num_gc": 168,
+  "packages_found": 2394,
+  "timestamp": "2026-04-14T23:51:08.268797654+03:00"
+}

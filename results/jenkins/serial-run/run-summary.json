@@ -1,0 +1,12 @@
+{
+  "image_dir": "/tmp/extracted-jenkins-lts/",
+  "syft_version": "v1.32.0",
+  "parallelism": 1,
+  "duration_ms": 23041,
+  "peak_rss_bytes": 1004167168,
+  "peak_heap_inuse_bytes": 877559808,
+  "total_alloc_bytes": 10721717336,
+  "num_gc": 140,
+  "packages_found": 3630,
+  "timestamp": "2026-04-14T23:53:46.760194541+03:00"
+}
