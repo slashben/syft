@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	_ "modernc.org/sqlite"
 
 	"github.com/anchore/syft/cmd/syft-profiler/profiler"
 )
