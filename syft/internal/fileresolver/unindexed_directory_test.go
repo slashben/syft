@@ -1386,3 +1386,45 @@ func Test_UnindexedDirectoryResolver_FilesByMIMEType(t *testing.T) {
 		assert.NotContains(t, paths, "bin/tool")
 	})
 }
+
+func Test_UnindexedDirectoryResolver_FileMetadataByLocation(t *testing.T) {
+	tmp := t.TempDir()
+
+	content := []byte("hello world")
+	err := os.WriteFile(filepath.Join(tmp, "test.txt"), content, 0644)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmp, "exec.sh"), []byte("#!/bin/sh"), 0755)
+	require.NoError(t, err)
+
+	resolver := NewFromRootedUnindexedDirectory(tmp, "")
+
+	t.Run("returns metadata for regular file", func(t *testing.T) {
+		locs, err := resolver.FilesByPath("test.txt")
+		require.NoError(t, err)
+		require.Len(t, locs, 1)
+
+		metadata, err := resolver.FileMetadataByLocation(locs[0])
+		require.NoError(t, err)
+
+		assert.Equal(t, int64(len(content)), metadata.Size())
+		assert.False(t, metadata.IsDir())
+	})
+
+	t.Run("returns metadata for executable file", func(t *testing.T) {
+		locs, err := resolver.FilesByPath("exec.sh")
+		require.NoError(t, err)
+		require.Len(t, locs, 1)
+
+		metadata, err := resolver.FileMetadataByLocation(locs[0])
+		require.NoError(t, err)
+
+		assert.True(t, metadata.Mode()&0111 != 0, "should have executable bit")
+	})
+
+	t.Run("error for nonexistent file", func(t *testing.T) {
+		loc := file.NewLocation("nonexistent.txt")
+		_, err := resolver.FileMetadataByLocation(loc)
+		assert.Error(t, err)
+	})
+}

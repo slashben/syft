@@ -325,8 +325,13 @@ func (u UnindexedDirectory) AllLocations(ctx context.Context) <-chan file.Locati
 	return out
 }
 
-func (u UnindexedDirectory) FileMetadataByLocation(_ file.Location) (file.Metadata, error) {
-	panic("FileMetadataByLocation unsupported")
+func (u UnindexedDirectory) FileMetadataByLocation(location file.Location) (file.Metadata, error) {
+	p := u.absPath(u.scrubInputPath(location.RealPath))
+	info, err := os.Stat(p)
+	if err != nil {
+		return file.Metadata{}, fmt.Errorf("unable to stat %q: %w", location.RealPath, err)
+	}
+	return NewMetadataFromPath(p, info), nil
 }
 
 func (u UnindexedDirectory) Write(location file.Location, reader io.Reader) error {
