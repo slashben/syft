@@ -74,10 +74,15 @@ func newFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string, exclusion
 			base = filepath.Clean(filepath.Join(wd, base))
 		}
 	}
-	// resolve symlinks in the root directory path so that afero.Walk
-	// follows the target directory (not the symlink entry itself)
+	// resolve symlinks in both dir and base so that afero.Walk follows
+	// the target directory (not the symlink entry itself)
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved
+	}
+	if base != "" {
+		if resolved, err := filepath.EvalSymlinks(base); err == nil {
+			base = resolved
+		}
 	}
 	u := UnindexedDirectory{
 		base:       base,
