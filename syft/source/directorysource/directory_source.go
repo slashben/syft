@@ -97,18 +97,32 @@ func (s *directorySource) FileResolver(_ source.Scope) (file.Resolver, error) {
 		return s.resolver, nil
 	}
 
-	exclusionFunctions, err := GetDirectoryExclusionFunctions(s.config.Path, s.config.Exclude.Paths)
-	if err != nil {
-		return nil, err
+	// collect exclusion patterns as globs (relative to the scan root, since
+	// UnindexedDirectory matches against paths relative to its root dir)
+	var exclusions []string
+
+	// user-configured exclusions (same validation as GetDirectoryExclusionFunctions)
+	if len(s.config.Exclude.Paths) > 0 {
+		var invalidExclusions []string
+		for _, exclusion := range s.config.Exclude.Paths {
+			if strings.HasPrefix(exclusion, "./") || strings.HasPrefix(exclusion, "*/") || strings.HasPrefix(exclusion, "**/") {
+				exclusion = strings.TrimPrefix(exclusion, "./")
+				exclusions = append(exclusions, exclusion)
+			} else {
+				invalidExclusions = append(invalidExclusions, exclusion)
+			}
+		}
+		if len(invalidExclusions) > 0 {
+			return nil, fmt.Errorf("invalid exclusion pattern(s): '%s' (must start with one of: './', '*/', or '**/')", strings.Join(invalidExclusions, "', '"))
+		}
 	}
 
-	// this should be the only file resolver that might have overlap with where files are cached
-	exclusionFunctions = append(exclusionFunctions, excludeCachePathVisitors()...)
-
-	res, err := fileresolver.NewFromDirectory(s.config.Path, s.config.Base, exclusionFunctions...)
-	if err != nil {
-		return nil, fmt.Errorf("unable to create directory resolver: %w", err)
+	// cache path exclusions — prefix match (any file under these directories)
+	for _, dir := range cacheExclusionDirs() {
+		exclusions = append(exclusions, dir+"**")
 	}
+
+	res := fileresolver.NewFromRootedUnindexedDirectory(s.config.Path, s.config.Base, exclusions...)
 
 	s.resolver = res
 	return s.resolver, nil

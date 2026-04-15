@@ -9,6 +9,11 @@ import (
 	"github.com/anchore/syft/syft/internal/fileresolver"
 )
 
+// cacheExclusionDirs returns the raw cache directory paths that should be excluded from scanning.
+func cacheExclusionDirs() []string {
+	return cache.GetManager().RootDirs()
+}
+
 // we do not want to cache things and then subsequently scan them, if, for example a user runs `syft /` twice
 func excludeCachePathVisitors() []fileresolver.PathIndexVisitor {
 	var out []fileresolver.PathIndexVisitor
