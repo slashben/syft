@@ -143,7 +143,14 @@ func (s *directorySource) FileResolver(_ source.Scope) (file.Resolver, error) {
 		}
 	}
 
-	res := fileresolver.NewFromRootedUnindexedDirectory(s.config.Path, s.config.Base, exclusions...)
+	// Pass the scan path as the base to ensure absolute symlinks (e.g., /bin/busybox)
+	// resolve within the scan root, not on the host filesystem. When base is empty,
+	// the resolver's absPath returns absolute paths as-is, escaping the chroot.
+	base := s.config.Base
+	if base == "" {
+		base = s.config.Path
+	}
+	res := fileresolver.NewFromRootedUnindexedDirectory(s.config.Path, base, exclusions...)
 
 	s.resolver = res
 	return s.resolver, nil
