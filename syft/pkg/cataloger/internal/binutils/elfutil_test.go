@@ -118,3 +118,53 @@ func TestHasSymbolName_NonELF(t *testing.T) {
 	result := HasSymbolName(f, "anything")
 	assert.False(t, result, "non-ELF file should return false")
 }
+
+func TestReadSections(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("ELF tests only run on Linux")
+	}
+
+	self, err := os.Open("/proc/self/exe")
+	require.NoError(t, err)
+	defer self.Close()
+
+	t.Run("reads existing sections", func(t *testing.T) {
+		sections, err := ReadSections(self, ".text", ".rodata")
+		require.NoError(t, err)
+		require.NotNil(t, sections, "should return non-nil for ELF file")
+		assert.Contains(t, sections, ".text", "should contain .text section")
+		assert.Contains(t, sections, ".rodata", "should contain .rodata section")
+		assert.NotEmpty(t, sections[".text"], ".text should have content")
+		assert.NotEmpty(t, sections[".rodata"], ".rodata should have content")
+	})
+
+	t.Run("skips missing sections without error", func(t *testing.T) {
+		sections, err := ReadSections(self, ".text", ".nonexistent_section")
+		require.NoError(t, err)
+		require.NotNil(t, sections)
+		assert.Contains(t, sections, ".text")
+		assert.NotContains(t, sections, ".nonexistent_section")
+	})
+
+	t.Run("all sections missing returns empty map", func(t *testing.T) {
+		sections, err := ReadSections(self, ".nonexistent1", ".nonexistent2")
+		require.NoError(t, err)
+		require.NotNil(t, sections, "should return non-nil empty map for ELF file with no matching sections")
+		assert.Empty(t, sections)
+	})
+}
+
+func TestReadSections_NonELF(t *testing.T) {
+	f, err := os.CreateTemp("", "not-elf-*")
+	require.NoError(t, err)
+	defer os.Remove(f.Name())
+
+	_, err = f.WriteString("this is not an ELF file")
+	require.NoError(t, err)
+	_, err = f.Seek(0, 0)
+	require.NoError(t, err)
+
+	sections, err := ReadSections(f, ".text")
+	assert.NoError(t, err, "non-ELF should not return error")
+	assert.Nil(t, sections, "non-ELF should return nil map")
+}

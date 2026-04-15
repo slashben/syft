@@ -3,6 +3,7 @@ package binutils
 import (
 	"bytes"
 	"debug/elf"
+	"fmt"
 	"io"
 )
 
@@ -53,4 +54,32 @@ func HasSymbolName(reader io.ReaderAt, symbolName string) bool {
 	}
 
 	return false
+}
+
+// ReadSections opens ELF headers and reads only the specified sections.
+// Returns a map of section name -> content bytes.
+// Skips sections that don't exist (no error for missing sections).
+// Returns nil, nil for non-ELF files (caller should fall back to full read).
+func ReadSections(reader io.ReaderAt, sectionNames ...string) (map[string][]byte, error) {
+	f, err := elf.NewFile(reader)
+	if err != nil {
+		// Not an ELF file — signal caller to fall back
+		return nil, nil
+	}
+	defer f.Close()
+
+	result := make(map[string][]byte)
+	for _, name := range sectionNames {
+		sec := f.Section(name)
+		if sec == nil {
+			continue
+		}
+		data, err := sec.Data()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read section %q: %w", name, err)
+		}
+		result[name] = data
+	}
+
+	return result, nil
 }
