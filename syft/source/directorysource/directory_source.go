@@ -117,9 +117,30 @@ func (s *directorySource) FileResolver(_ source.Scope) (file.Resolver, error) {
 		}
 	}
 
-	// cache path exclusions — prefix match (any file under these directories)
-	for _, dir := range cacheExclusionDirs() {
-		exclusions = append(exclusions, dir+"**")
+	// cache path exclusions — convert absolute cache dirs to relative globs.
+	// isExcluded matches against paths relative to the scan root, so we need
+	// to strip the scan root prefix from cache dirs.
+	absRoot, err := filepath.Abs(s.config.Path)
+	if err == nil {
+		absRoot = filepath.ToSlash(absRoot)
+		if !strings.HasSuffix(absRoot, "/") {
+			absRoot += "/"
+		}
+		for _, dir := range cacheExclusionDirs() {
+			dir = filepath.ToSlash(dir)
+			rel := strings.TrimPrefix(dir, absRoot)
+			if rel == dir {
+				// cache dir is outside the scan root — skip
+				continue
+			}
+			if rel == "" {
+				continue
+			}
+			if !strings.HasSuffix(rel, "/") {
+				rel += "/"
+			}
+			exclusions = append(exclusions, rel+"**")
+		}
 	}
 
 	res := fileresolver.NewFromRootedUnindexedDirectory(s.config.Path, s.config.Base, exclusions...)
