@@ -74,7 +74,7 @@ func newFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string, exclusion
 			base = filepath.Clean(filepath.Join(wd, base))
 		}
 	}
-	return UnindexedDirectory{
+	u := UnindexedDirectory{
 		base:       base,
 		dir:        dir,
 		fs:         fs,
@@ -82,6 +82,12 @@ func newFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string, exclusion
 		lr:         lr,
 		exclusions: exclusions,
 	}
+	for _, exclusion := range exclusions {
+		if !doublestar.ValidatePattern(exclusion) {
+			log.Warnf("invalid exclusion pattern: %s", exclusion)
+		}
+	}
+	return u
 }
 
 func (u UnindexedDirectory) isExcluded(filePath string) bool {

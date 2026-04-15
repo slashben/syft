@@ -1323,4 +1323,11 @@ func Test_UnindexedDirectoryResolver_Exclusions(t *testing.T) {
 			assert.False(t, strings.HasPrefix(l.RealPath, "somewhere/"), "excluded dir should not appear: %s", l.RealPath)
 		}
 	})
+
+	t.Run("FilesByPath respects exclusions", func(t *testing.T) {
+		resolver := NewFromRootedUnindexedDirectory(root, "", "**/outside.txt")
+		locs, err := resolver.FilesByPath("somewhere/outside.txt")
+		require.NoError(t, err)
+		assert.Empty(t, locs, "excluded file should not be returned by FilesByPath")
+	})
 }
