@@ -1284,3 +1284,43 @@ func testWithTimeout(t *testing.T, timeout time.Duration, test func(*testing.T))
 	case <-done:
 	}
 }
+
+func Test_UnindexedDirectoryResolver_Exclusions(t *testing.T) {
+	testDir, err := os.Getwd()
+	require.NoError(t, err)
+	root := filepath.Join(testDir, "testdata", "req-resp")
+
+	t.Run("FilesByGlob respects exclusions", func(t *testing.T) {
+		resolver := NewFromRootedUnindexedDirectory(root, "", "**/outside.txt")
+		locs, err := resolver.FilesByGlob("**/*.txt")
+		require.NoError(t, err)
+		paths := make([]string, 0, len(locs))
+		for _, l := range locs {
+			paths = append(paths, l.RealPath)
+		}
+		assert.NotContains(t, paths, "somewhere/outside.txt")
+		assert.True(t, len(locs) > 0, "should still find non-excluded files")
+	})
+
+	t.Run("AllLocations respects exclusions", func(t *testing.T) {
+		resolver := NewFromRootedUnindexedDirectory(root, "", "**/outside.txt")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var paths []string
+		for loc := range resolver.AllLocations(ctx) {
+			paths = append(paths, loc.RealPath)
+		}
+		assert.NotContains(t, paths, "somewhere/outside.txt", "directly excluded file should not appear")
+		// note: symlinks pointing to excluded targets (like rel-outside.txt) are still walked
+		// because AllLocations does not resolve symlinks
+	})
+
+	t.Run("prefix exclusion skips entire directory", func(t *testing.T) {
+		resolver := NewFromRootedUnindexedDirectory(root, "", "**/somewhere/**")
+		locs, err := resolver.FilesByGlob("**/*.txt")
+		require.NoError(t, err)
+		for _, l := range locs {
+			assert.False(t, strings.HasPrefix(l.RealPath, "somewhere/"), "excluded dir should not appear: %s", l.RealPath)
+		}
+	})
+}

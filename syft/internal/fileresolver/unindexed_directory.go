@@ -26,22 +26,27 @@ var _ file.Resolver = (*UnindexedDirectory)(nil)
 var _ file.WritableResolver = (*UnindexedDirectory)(nil)
 
 type UnindexedDirectory struct {
-	ls   afero.Lstater
-	lr   afero.LinkReader
-	base string
-	dir  string
-	fs   afero.Fs
+	ls         afero.Lstater
+	lr         afero.LinkReader
+	base       string
+	dir        string
+	fs         afero.Fs
+	exclusions []string
 }
 
 func NewFromUnindexedDirectory(dir string) file.WritableResolver {
 	return NewFromUnindexedDirectoryFS(afero.NewOsFs(), dir, "")
 }
 
-func NewFromRootedUnindexedDirectory(dir string, base string) file.WritableResolver {
-	return NewFromUnindexedDirectoryFS(afero.NewOsFs(), dir, base)
+func NewFromRootedUnindexedDirectory(dir string, base string, exclusions ...string) file.WritableResolver {
+	return newFromUnindexedDirectoryFS(afero.NewOsFs(), dir, base, exclusions)
 }
 
 func NewFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string) file.WritableResolver {
+	return newFromUnindexedDirectoryFS(fs, dir, base, nil)
+}
+
+func newFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string, exclusions []string) file.WritableResolver {
 	ls, ok := fs.(afero.Lstater)
 	if !ok {
 		panic(fmt.Sprintf("unable to get afero.Lstater interface from: %+v", fs))
@@ -70,12 +75,23 @@ func NewFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string) file.Writ
 		}
 	}
 	return UnindexedDirectory{
-		base: base,
-		dir:  dir,
-		fs:   fs,
-		ls:   ls,
-		lr:   lr,
+		base:       base,
+		dir:        dir,
+		fs:         fs,
+		ls:         ls,
+		lr:         lr,
+		exclusions: exclusions,
 	}
+}
+
+func (u UnindexedDirectory) isExcluded(filePath string) bool {
+	for _, exclusion := range u.exclusions {
+		matched, err := doublestar.Match(exclusion, filePath)
+		if err == nil && matched {
+			return true
+		}
+	}
+	return false
 }
 
 func (u UnindexedDirectory) FileContentsByLocation(location file.Location) (io.ReadCloser, error) {
@@ -159,9 +175,15 @@ func (u UnindexedDirectory) filesByPath(resolveLinks bool, includeDirs bool, pat
 nextPath:
 	for _, p := range paths {
 		p = u.scrubInputPath(p)
+		if u.isExcluded(p) {
+			continue
+		}
 		if u.canLstat(p) && (includeDirs || u.isRegularFile(p)) {
 			l := u.newLocation(p, resolveLinks)
 			if l == nil {
+				continue
+			}
+			if u.isExcluded(l.RealPath) {
 				continue
 			}
 			// only include the first entry we find
@@ -233,12 +255,18 @@ func (u UnindexedDirectory) AllLocations(ctx context.Context) <-chan file.Locati
 	errWalkCanceled := fmt.Errorf("walk canceled")
 	go func() {
 		defer close(out)
-		err := afero.Walk(u.fs, u.absPath("."), func(p string, _ fs.FileInfo, _ error) error {
+		err := afero.Walk(u.fs, u.absPath("."), func(p string, fi fs.FileInfo, _ error) error {
 			p = strings.TrimPrefix(p, u.dir)
 			if p == "" {
 				return nil
 			}
 			p = strings.TrimPrefix(p, "/")
+			if u.isExcluded(p) {
+				if fi != nil && fi.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			select {
 			case out <- file.NewLocation(p):
 				return nil
@@ -421,8 +449,12 @@ func (f unindexedDirectoryResolverFS) ReadDir(name string) (out []fs.DirEntry, _
 		return nil, err
 	}
 	for _, e := range entries {
+		entryPath := path.Join(name, e.Name())
+		if f.u.isExcluded(entryPath) {
+			continue
+		}
 		isDir := e.IsDir()
-		_, fi, _ := f.resolve(path.Join(name, e.Name()))
+		_, fi, _ := f.resolve(entryPath)
 		if fi != nil && fi.IsDir() {
 			isDir = true
 		}
