@@ -234,8 +234,46 @@ func (u UnindexedDirectory) filesByGlob(resolveLinks bool, includeDirs bool, pat
 	return u.filesByPath(resolveLinks, includeDirs, paths...)
 }
 
-func (u UnindexedDirectory) FilesByMIMEType(_ ...string) ([]file.Location, error) {
-	panic("FilesByMIMEType unsupported")
+func (u UnindexedDirectory) FilesByMIMEType(types ...string) ([]file.Location, error) {
+	if len(types) == 0 {
+		return nil, nil
+	}
+	var out []file.Location
+	root := u.absPath(".")
+	err := afero.Walk(u.fs, root, func(p string, info fs.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		p = strings.TrimPrefix(p, u.dir)
+		if p == "" {
+			return nil
+		}
+		p = strings.TrimPrefix(p, "/")
+
+		if info.IsDir() {
+			if u.isExcluded(p) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if u.isExcluded(p) {
+			return nil
+		}
+
+		// check executable permission bits (user, group, or other)
+		if info.Mode()&0111 != 0 {
+			l := u.newLocation(p, true)
+			if l != nil {
+				out = append(out, *l)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("unable to walk directory for executables: %w", err)
+	}
+	return out, nil
 }
 
 // RelativeFileByPath fetches a single file at the given path relative to the layer squash of the given reference.

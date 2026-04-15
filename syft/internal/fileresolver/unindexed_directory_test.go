@@ -1331,3 +1331,58 @@ func Test_UnindexedDirectoryResolver_Exclusions(t *testing.T) {
 		assert.Empty(t, locs, "excluded file should not be returned by FilesByPath")
 	})
 }
+
+func Test_UnindexedDirectoryResolver_FilesByMIMEType(t *testing.T) {
+	tmp := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(tmp, "readme.txt"), []byte("hello"), 0644)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmp, "run.sh"), []byte("#!/bin/sh\necho hi"), 0755)
+	require.NoError(t, err)
+
+	err = os.WriteFile(filepath.Join(tmp, "data.json"), []byte("{}"), 0644)
+	require.NoError(t, err)
+
+	err = os.MkdirAll(filepath.Join(tmp, "bin"), 0755)
+	require.NoError(t, err)
+	err = os.WriteFile(filepath.Join(tmp, "bin", "tool"), []byte{0x7f, 'E', 'L', 'F'}, 0755)
+	require.NoError(t, err)
+
+	resolver := NewFromRootedUnindexedDirectory(tmp, "")
+
+	t.Run("returns only executable files", func(t *testing.T) {
+		locs, err := resolver.FilesByMIMEType("application/x-executable")
+		require.NoError(t, err)
+
+		paths := make([]string, 0, len(locs))
+		for _, l := range locs {
+			paths = append(paths, l.RealPath)
+		}
+
+		sort.Strings(paths)
+		assert.Contains(t, paths, "bin/tool")
+		assert.Contains(t, paths, "run.sh")
+		assert.NotContains(t, paths, "readme.txt")
+		assert.NotContains(t, paths, "data.json")
+	})
+
+	t.Run("no panic on empty types", func(t *testing.T) {
+		locs, err := resolver.FilesByMIMEType()
+		require.NoError(t, err)
+		assert.Empty(t, locs)
+	})
+
+	t.Run("respects exclusions", func(t *testing.T) {
+		resolver := NewFromRootedUnindexedDirectory(tmp, "", "**/bin/**")
+		locs, err := resolver.FilesByMIMEType("application/x-executable")
+		require.NoError(t, err)
+
+		paths := make([]string, 0, len(locs))
+		for _, l := range locs {
+			paths = append(paths, l.RealPath)
+		}
+		assert.Contains(t, paths, "run.sh")
+		assert.NotContains(t, paths, "bin/tool")
+	})
+}
