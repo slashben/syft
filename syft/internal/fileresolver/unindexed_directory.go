@@ -74,6 +74,11 @@ func newFromUnindexedDirectoryFS(fs afero.Fs, dir string, base string, exclusion
 			base = filepath.Clean(filepath.Join(wd, base))
 		}
 	}
+	// resolve symlinks in the root directory path so that afero.Walk
+	// follows the target directory (not the symlink entry itself)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	u := UnindexedDirectory{
 		base:       base,
 		dir:        dir,
@@ -96,6 +101,39 @@ func (u UnindexedDirectory) isExcluded(filePath string) bool {
 		if err == nil && matched {
 			return true
 		}
+	}
+	return false
+}
+
+// hasExecutableMagic checks if a file starts with known executable magic bytes
+// (ELF, PE/MZ, Mach-O). This catches executables that lack permission bits,
+// such as files in test fixtures or container images with broken permissions.
+func (u UnindexedDirectory) hasExecutableMagic(filePath string) bool {
+	f, err := u.fs.Open(u.absPath(filePath))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	var magic [4]byte
+	n, err := io.ReadFull(f, magic[:])
+	if err != nil || n < 4 {
+		return false
+	}
+
+	// ELF: \x7fELF
+	if magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F' {
+		return true
+	}
+	// PE (Windows): MZ
+	if magic[0] == 'M' && magic[1] == 'Z' {
+		return true
+	}
+	// Mach-O: various magic numbers
+	if (magic[0] == 0xfe && magic[1] == 0xed && magic[2] == 0xfa && (magic[3] == 0xce || magic[3] == 0xcf)) ||
+		(magic[0] == 0xcf && magic[1] == 0xfa && magic[2] == 0xed && magic[3] == 0xfe) ||
+		(magic[0] == 0xce && magic[1] == 0xfa && magic[2] == 0xed && magic[3] == 0xfe) {
+		return true
 	}
 	return false
 }
@@ -261,8 +299,10 @@ func (u UnindexedDirectory) FilesByMIMEType(types ...string) ([]file.Location, e
 			return nil
 		}
 
-		// check executable permission bits (user, group, or other)
-		if info.Mode()&0111 != 0 {
+		// check if the file is likely an executable:
+		// 1. executable permission bits (covers most real-world cases), or
+		// 2. binary magic bytes (ELF, PE, Mach-O) for files without exec bits
+		if info.Mode()&0111 != 0 || u.hasExecutableMagic(p) {
 			l := u.newLocation(p, true)
 			if l != nil {
 				out = append(out, *l)
@@ -277,19 +317,14 @@ func (u UnindexedDirectory) FilesByMIMEType(types ...string) ([]file.Location, e
 }
 
 // RelativeFileByPath fetches a single file at the given path relative to the layer squash of the given reference.
-// This is helpful when attempting to find a file that is in the same layer or lower as another file.
-func (u UnindexedDirectory) RelativeFileByPath(l file.Location, p string) *file.Location {
-	p = path.Clean(path.Join(l.RealPath, p))
+// For directory sources (no layers), this is equivalent to FilesByPath — the location parameter is unused,
+// matching the behavior of FiletreeResolver and ContainerImageSquash.
+func (u UnindexedDirectory) RelativeFileByPath(_ file.Location, p string) *file.Location {
 	locs, err := u.filesByPath(true, false, p)
 	if err != nil || len(locs) == 0 {
 		return nil
 	}
-	l = locs[0]
-	p = l.RealPath
-	if u.isRegularFile(p) {
-		return u.newLocation(p, true)
-	}
-	return nil
+	return &locs[0]
 }
 
 // - NO symlink resolution should be performed on results
