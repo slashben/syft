@@ -150,6 +150,8 @@ func RunSerialProfile(ctx context.Context, cfg ProfileConfig) (*ProfileResult, e
 		Parallelism:   1,
 		DurationMs:    duration.Milliseconds(),
 		PeakRSSBytes:  peak.VmRSS,
+		PeakRssAnon:   peak.RssAnon,
+		PeakRssFile:   peak.RssFile,
 		PeakHeapInuse: peak.HeapInuse,
 		TotalAlloc:    finalMS.TotalAlloc,
 		NumGC:         finalMS.NumGC,
@@ -169,9 +171,11 @@ func RunSerialProfile(ctx context.Context, cfg ProfileConfig) (*ProfileResult, e
 		return nil, fmt.Errorf("writing cataloger deltas: %w", err)
 	}
 
-	fmt.Printf("  Done. Duration: %s, Peak RSS: %s MB, Peak HeapInuse: %s MB, Packages: %d, Catalogers: %d\n",
+	fmt.Printf("  Done. Duration: %s, Peak RSS: %s MB (Anon: %s MB, File: %s MB), Peak HeapInuse: %s MB, Packages: %d, Catalogers: %d\n",
 		duration.Round(time.Millisecond),
 		FormatMB(peak.VmRSS),
+		FormatMB(peak.RssAnon),
+		FormatMB(peak.RssFile),
 		FormatMB(peak.HeapInuse),
 		s.Artifacts.Packages.PackageCount(),
 		len(deltas),

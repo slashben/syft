@@ -16,6 +16,8 @@ type RunSummary struct {
 	Parallelism    int       `json:"parallelism"`
 	DurationMs     int64     `json:"duration_ms"`
 	PeakRSSBytes   uint64    `json:"peak_rss_bytes"`
+	PeakRssAnon    uint64    `json:"peak_rss_anon_bytes"`
+	PeakRssFile    uint64    `json:"peak_rss_file_bytes"`
 	PeakHeapInuse  uint64    `json:"peak_heap_inuse_bytes"`
 	TotalAlloc     uint64    `json:"total_alloc_bytes"`
 	NumGC          uint32    `json:"num_gc"`
@@ -57,7 +59,7 @@ func WriteTimeSeries(path string, samples []MemSample) error {
 	w := csv.NewWriter(f)
 	defer w.Flush()
 
-	w.Write([]string{"elapsed_ms", "heap_alloc_bytes", "heap_inuse_bytes", "sys_bytes", "total_alloc_bytes", "num_gc", "vm_rss_bytes"})
+	w.Write([]string{"elapsed_ms", "heap_alloc_bytes", "heap_inuse_bytes", "sys_bytes", "total_alloc_bytes", "num_gc", "vm_rss_bytes", "rss_anon_bytes", "rss_file_bytes"})
 	for _, s := range samples {
 		w.Write([]string{
 			fmt.Sprintf("%d", s.Timestamp.Milliseconds()),
@@ -67,6 +69,8 @@ func WriteTimeSeries(path string, samples []MemSample) error {
 			fmt.Sprintf("%d", s.TotalAlloc),
 			fmt.Sprintf("%d", s.NumGC),
 			fmt.Sprintf("%d", s.VmRSS),
+			fmt.Sprintf("%d", s.RssAnon),
+			fmt.Sprintf("%d", s.RssFile),
 		})
 	}
 	return nil

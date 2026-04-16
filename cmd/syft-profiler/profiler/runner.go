@@ -101,6 +101,8 @@ func RunProfile(ctx context.Context, cfg ProfileConfig) (*ProfileResult, error) 
 		Parallelism:   parallelism,
 		DurationMs:    duration.Milliseconds(),
 		PeakRSSBytes:  peak.VmRSS,
+		PeakRssAnon:   peak.RssAnon,
+		PeakRssFile:   peak.RssFile,
 		PeakHeapInuse: peak.HeapInuse,
 		TotalAlloc:    finalMS.TotalAlloc,
 		NumGC:         finalMS.NumGC,
@@ -122,9 +124,11 @@ func RunProfile(ctx context.Context, cfg ProfileConfig) (*ProfileResult, error) 
 		Samples: samples,
 	}
 
-	fmt.Printf("  Done. Duration: %s, Peak RSS: %s MB, Peak HeapInuse: %s MB, Packages: %d\n",
+	fmt.Printf("  Done. Duration: %s, Peak RSS: %s MB (Anon: %s MB, File: %s MB), Peak HeapInuse: %s MB, Packages: %d\n",
 		duration.Round(time.Millisecond),
 		FormatMB(peak.VmRSS),
+		FormatMB(peak.RssAnon),
+		FormatMB(peak.RssFile),
 		FormatMB(peak.HeapInuse),
 		pkgCount,
 	)

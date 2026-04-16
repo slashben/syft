@@ -19,6 +19,8 @@ type MemSample struct {
 	TotalAlloc  uint64        // cumulative bytes allocated
 	NumGC       uint32        // number of completed GC cycles
 	VmRSS       uint64        // resident set size from /proc/self/status (bytes)
+	RssAnon     uint64        // Go heap + stacks (non-reclaimable)
+	RssFile     uint64        // mmap'd file pages (reclaimable by kernel)
 }
 
 // Monitor samples memory metrics at a fixed interval in a background goroutine.
@@ -91,6 +93,7 @@ func (m *Monitor) sample() {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 
+	rss := readRSSInfo()
 	s := MemSample{
 		Timestamp:  time.Since(m.start),
 		HeapAlloc:  ms.HeapAlloc,
@@ -98,7 +101,9 @@ func (m *Monitor) sample() {
 		Sys:        ms.Sys,
 		TotalAlloc: ms.TotalAlloc,
 		NumGC:      ms.NumGC,
-		VmRSS:      readVmRSS(),
+		VmRSS:      rss.VmRSS,
+		RssAnon:    rss.RssAnon,
+		RssFile:    rss.RssFile,
 	}
 
 	m.mu.Lock()
@@ -115,25 +120,37 @@ func (m *Monitor) sample() {
 	}
 }
 
-// readVmRSS reads VmRSS from /proc/self/status. Returns 0 on error.
-func readVmRSS() uint64 {
+type rssInfo struct {
+	VmRSS   uint64
+	RssAnon uint64
+	RssFile uint64
+}
+
+func readRSSInfo() rssInfo {
 	data, err := os.ReadFile("/proc/self/status")
 	if err != nil {
-		return 0
+		return rssInfo{}
 	}
+	var info rssInfo
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "VmRSS:") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				kb, err := strconv.ParseUint(fields[1], 10, 64)
-				if err != nil {
-					return 0
-				}
-				return kb * 1024 // convert kB to bytes
-			}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		kb, err := strconv.ParseUint(fields[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "VmRSS:"):
+			info.VmRSS = kb * 1024
+		case strings.HasPrefix(line, "RssAnon:"):
+			info.RssAnon = kb * 1024
+		case strings.HasPrefix(line, "RssFile:"):
+			info.RssFile = kb * 1024
 		}
 	}
-	return 0
+	return info
 }
 
 // FormatMB converts bytes to megabytes string.
