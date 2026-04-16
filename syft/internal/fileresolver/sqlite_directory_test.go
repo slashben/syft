@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	stereoscopeFile "github.com/anchore/stereoscope/pkg/file"
 	_ "modernc.org/sqlite"
 )
 
@@ -46,4 +47,52 @@ func Test_SQLiteSchema_CreateAndQuery(t *testing.T) {
 	info, err := os.Stat(dbPath)
 	require.NoError(t, err)
 	assert.True(t, info.Size() > 0, "database file should exist on disk")
+}
+
+func Test_SQLiteGlob_ParsePattern(t *testing.T) {
+	tests := []struct {
+		name          string
+		pattern       string
+		expectedQuery string
+		expectedArgs  []any
+	}{
+		{
+			name:          "simple basename: **/go.sum",
+			pattern:       "**/go.sum",
+			expectedQuery: "SELECT real_path FROM files WHERE basename = ? AND file_type != ?",
+			expectedArgs:  []any{"go.sum", int(stereoscopeFile.TypeDirectory)},
+		},
+		{
+			name:          "extension: **/*.jar",
+			pattern:       "**/*.jar",
+			expectedQuery: "SELECT real_path FROM files WHERE extension = ? AND file_type != ?",
+			expectedArgs:  []any{".jar", int(stereoscopeFile.TypeDirectory)},
+		},
+		{
+			name:          "path with basename: **/lib/dpkg/status",
+			pattern:       "**/lib/dpkg/status",
+			expectedQuery: "SELECT real_path FROM files WHERE basename = ? AND real_path GLOB ? AND file_type != ?",
+			expectedArgs:  []any{"status", "*/lib/dpkg/status", int(stereoscopeFile.TypeDirectory)},
+		},
+		{
+			name:          "complex glob: **/node_modules/**/package.json",
+			pattern:       "**/node_modules/**/package.json",
+			expectedQuery: "SELECT real_path FROM files WHERE basename = ? AND real_path GLOB ? AND file_type != ?",
+			expectedArgs:  []any{"package.json", "**/node_modules/**/package.json", int(stereoscopeFile.TypeDirectory)},
+		},
+		{
+			name:          "pure wildcard: **/*",
+			pattern:       "**/*",
+			expectedQuery: "SELECT real_path FROM files WHERE real_path GLOB ? AND file_type != ?",
+			expectedArgs:  []any{"**/*", int(stereoscopeFile.TypeDirectory)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query, args := globToSQL(tt.pattern)
+			assert.Equal(t, tt.expectedQuery, query)
+			assert.Equal(t, tt.expectedArgs, args)
+		})
+	}
 }
