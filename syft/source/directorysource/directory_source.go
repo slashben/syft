@@ -2,6 +2,7 @@ package directorysource
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,15 +98,54 @@ func (s *directorySource) FileResolver(_ source.Scope) (file.Resolver, error) {
 		return s.resolver, nil
 	}
 
-	exclusionFunctions, err := GetDirectoryExclusionFunctions(s.config.Path, s.config.Exclude.Paths)
-	if err != nil {
-		return nil, err
+	// collect exclusion patterns as globs (relative to scan root)
+	var exclusions []string
+
+	// user-configured exclusions
+	if len(s.config.Exclude.Paths) > 0 {
+		var invalidExclusions []string
+		for _, exclusion := range s.config.Exclude.Paths {
+			if strings.HasPrefix(exclusion, "./") || strings.HasPrefix(exclusion, "*/") || strings.HasPrefix(exclusion, "**/") {
+				exclusion = strings.TrimPrefix(exclusion, "./")
+				exclusions = append(exclusions, exclusion)
+			} else {
+				invalidExclusions = append(invalidExclusions, exclusion)
+			}
+		}
+		if len(invalidExclusions) > 0 {
+			return nil, fmt.Errorf("invalid exclusion pattern(s): '%s' (must start with one of: './', '*/', or '**/')", strings.Join(invalidExclusions, "', '"))
+		}
 	}
 
-	// this should be the only file resolver that might have overlap with where files are cached
-	exclusionFunctions = append(exclusionFunctions, excludeCachePathVisitors()...)
+	// cache path exclusions — convert absolute paths to relative globs
+	absRoot, err := filepath.Abs(s.config.Path)
+	if err == nil {
+		absRoot = filepath.ToSlash(absRoot)
+		if !strings.HasSuffix(absRoot, "/") {
+			absRoot += "/"
+		}
+		for _, dir := range cacheExclusionDirs() {
+			dir = filepath.ToSlash(dir)
+			rel := strings.TrimPrefix(dir, absRoot)
+			if rel == dir {
+				continue // cache dir is outside scan root
+			}
+			if rel == "" {
+				continue
+			}
+			if !strings.HasSuffix(rel, "/") {
+				rel += "/"
+			}
+			exclusions = append(exclusions, rel+"**")
+		}
+	}
 
-	res, err := fileresolver.NewFromDirectory(s.config.Path, s.config.Base, exclusionFunctions...)
+	base := s.config.Base
+	if base == "" {
+		base = s.config.Path
+	}
+
+	res, err := fileresolver.NewSQLiteDirectory(s.config.Path, base, exclusions...)
 	if err != nil {
 		return nil, fmt.Errorf("unable to create directory resolver: %w", err)
 	}
@@ -118,6 +158,11 @@ func (s *directorySource) Close() error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
+	if closer, ok := s.resolver.(io.Closer); ok {
+		if err := closer.Close(); err != nil {
+			log.Warnf("unable to close resolver: %v", err)
+		}
+	}
 	s.resolver = nil
 	return nil
 }

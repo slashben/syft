@@ -50,6 +50,15 @@ func globToSQL(pattern string) (query string, args []any) {
 	}
 
 	// fall back to full GLOB
+	// SQLite GLOB '*' does NOT match '/', so '**/' patterns need special handling.
+	// We use a two-pronged approach: match the suffix (for root-level files) OR
+	// match with '*/' prefix (for files in subdirectories).
+	if strings.HasPrefix(pattern, "**/") {
+		suffix := pattern[3:]
+		return "SELECT real_path FROM files WHERE (real_path GLOB ? OR real_path GLOB ?) AND file_type != ?",
+			[]any{suffix, "*/" + suffix, dirType}
+	}
+
 	return "SELECT real_path FROM files WHERE real_path GLOB ? AND file_type != ?",
 		[]any{pattern, dirType}
 }
