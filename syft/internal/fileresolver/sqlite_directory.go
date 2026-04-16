@@ -139,8 +139,8 @@ func (r *SQLiteDirectory) FilesByGlob(patterns ...string) ([]file.Location, erro
 	seen := make(map[string]bool)
 
 	for _, pattern := range patterns {
-		query, args := globToSQL(pattern)
-		rows, err := r.db.Query(query, args...)
+		gq := globToQuery(pattern)
+		rows, err := r.db.Query(gq.sql, gq.args...)
 		if err != nil {
 			return nil, fmt.Errorf("glob query failed for pattern %q: %w", pattern, err)
 		}
@@ -151,7 +151,7 @@ func (r *SQLiteDirectory) FilesByGlob(patterns ...string) ([]file.Location, erro
 				rows.Close()
 				return nil, err
 			}
-			if !seen[realPath] {
+			if !seen[realPath] && matchesGlob(gq.pattern, realPath) {
 				seen[realPath] = true
 				out = append(out, file.NewLocation(realPath))
 			}

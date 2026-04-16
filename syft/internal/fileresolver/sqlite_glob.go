@@ -4,61 +4,59 @@ import (
 	"path"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
 	stereoscopeFile "github.com/anchore/stereoscope/pkg/file"
 )
 
-// globToSQL translates a glob pattern into an optimized SQL query.
-// Strategy:
-//   - Extract the basename (last path segment after final /)
-//   - If basename is a literal (no wildcards) → use indexed basename lookup
-//   - If basename is *.ext → use indexed extension lookup
-//   - Otherwise → fall back to full GLOB on real_path
-//
-// All queries exclude directories.
-func globToSQL(pattern string) (query string, args []any) {
+// globQuery represents a SQL query plus an optional Go-side post-filter.
+type globQuery struct {
+	sql     string
+	args    []any
+	pattern string // if non-empty, results must also match this doublestar pattern
+}
+
+// globToQuery translates a glob pattern into a SQL query with optional post-filter.
+// The SQL narrows results using indexed columns (basename, extension), then
+// doublestar.Match does the full pattern matching in Go.
+func globToQuery(pattern string) globQuery {
 	dirType := int(stereoscopeFile.TypeDirectory)
 
-	// split pattern into directory part and file part
-	dir, base := path.Split(pattern)
+	_, base := path.Split(pattern)
 
-	// check if basename is a simple literal (no wildcards)
+	// basename is a literal (no wildcards) → indexed basename lookup
 	if !strings.ContainsAny(base, "*?[") && base != "" {
-		if dir == "**/" || dir == "" {
-			// pure basename match: **/name or just name
-			return "SELECT real_path FROM files WHERE basename = ? AND file_type != ?",
-				[]any{base, dirType}
+		return globQuery{
+			sql:     "SELECT real_path FROM files WHERE basename = ? AND file_type != ?",
+			args:    []any{base, dirType},
+			pattern: pattern, // post-filter for path constraint (e.g., **/lib/dpkg/status)
 		}
-		// basename match + path constraint: **/lib/dpkg/status
-		// normalize leading **/ to */ for the SQL GLOB arg when the rest of the dir is literal
-		globPattern := pattern
-		if strings.HasPrefix(globPattern, "**/") && !strings.ContainsAny(dir[3:], "*?[") {
-			globPattern = "*/" + pattern[3:]
-		}
-		return "SELECT real_path FROM files WHERE basename = ? AND real_path GLOB ? AND file_type != ?",
-			[]any{base, globPattern, dirType}
 	}
 
-	// check if basename is *.ext pattern
+	// basename is *.ext → indexed extension lookup
 	if strings.HasPrefix(base, "*.") && !strings.ContainsAny(base[2:], "*?[") {
 		ext := base[1:] // e.g., ".jar"
-		if dir == "**/" || dir == "" {
-			return "SELECT real_path FROM files WHERE extension = ? AND file_type != ?",
-				[]any{ext, dirType}
+		return globQuery{
+			sql:     "SELECT real_path FROM files WHERE extension = ? AND file_type != ?",
+			args:    []any{ext, dirType},
+			pattern: pattern,
 		}
-		return "SELECT real_path FROM files WHERE extension = ? AND real_path GLOB ? AND file_type != ?",
-			[]any{ext, pattern, dirType}
 	}
 
-	// fall back to full GLOB
-	// SQLite GLOB '*' does NOT match '/', so '**/' patterns need special handling.
-	// We use a two-pronged approach: match the suffix (for root-level files) OR
-	// match with '*/' prefix (for files in subdirectories).
-	if strings.HasPrefix(pattern, "**/") {
-		suffix := pattern[3:]
-		return "SELECT real_path FROM files WHERE (real_path GLOB ? OR real_path GLOB ?) AND file_type != ?",
-			[]any{suffix, "*/" + suffix, dirType}
+	// fallback — query all non-directory files, filter in Go
+	return globQuery{
+		sql:     "SELECT real_path FROM files WHERE file_type != ?",
+		args:    []any{dirType},
+		pattern: pattern,
 	}
+}
 
-	return "SELECT real_path FROM files WHERE real_path GLOB ? AND file_type != ?",
-		[]any{pattern, dirType}
+// matchesGlob checks if a path matches a doublestar pattern.
+// Returns true if pattern is empty (no filter needed).
+func matchesGlob(pattern, path string) bool {
+	if pattern == "" {
+		return true
+	}
+	matched, _ := doublestar.Match(pattern, path)
+	return matched
 }
