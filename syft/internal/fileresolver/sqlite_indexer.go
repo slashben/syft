@@ -144,8 +144,9 @@ func isExcludedPath(relPath string, exclusions []string) bool {
 }
 
 // isExecutableFile checks if a file has executable permission bits or ELF/PE/Mach-O magic bytes.
+// Only considers regular files — skips directories, symlinks, FIFOs, sockets, device files.
 func isExecutableFile(info os.FileInfo, absPath string) bool {
-	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	if !info.Mode().IsRegular() {
 		return false
 	}
 	// check permission bits
