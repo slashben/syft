@@ -5,6 +5,7 @@ package fileresolver
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,4 +96,64 @@ func Test_SQLiteGlob_ParsePattern(t *testing.T) {
 			assert.Equal(t, tt.expectedArgs, args)
 		})
 	}
+}
+
+func Test_SQLiteIndexer_PopulatesDatabase(t *testing.T) {
+	testDir, err := os.Getwd()
+	require.NoError(t, err)
+	root := filepath.Join(testDir, "testdata", "req-resp")
+
+	dbPath := t.TempDir() + "/test.db"
+	db, err := createSQLiteDB(dbPath)
+	require.NoError(t, err)
+	defer db.Close()
+
+	err = indexDirectoryToSQLite(db, root, root, nil)
+	require.NoError(t, err)
+
+	err = createSQLiteIndexes(db)
+	require.NoError(t, err)
+
+	// Check that files were indexed
+	var count int
+	err = db.QueryRow("SELECT COUNT(*) FROM files WHERE file_type = ?", int(stereoscopeFile.TypeRegular)).Scan(&count)
+	require.NoError(t, err)
+	assert.True(t, count > 0, "should have indexed regular files, got %d", count)
+
+	// Check that file.txt exists by basename
+	var realPath string
+	err = db.QueryRow("SELECT real_path FROM files WHERE basename = ?", "file.txt").Scan(&realPath)
+	require.NoError(t, err)
+	assert.Equal(t, "path/to/the/file.txt", realPath)
+
+	// Check symlinks are in access_paths
+	var accessCount int
+	err = db.QueryRow("SELECT COUNT(*) FROM access_paths").Scan(&accessCount)
+	require.NoError(t, err)
+	assert.True(t, accessCount > 0, "should have access paths for symlinks")
+}
+
+func Test_SQLiteIndexer_Exclusions(t *testing.T) {
+	testDir, err := os.Getwd()
+	require.NoError(t, err)
+	root := filepath.Join(testDir, "testdata", "req-resp")
+
+	dbPath := t.TempDir() + "/test.db"
+	db, err := createSQLiteDB(dbPath)
+	require.NoError(t, err)
+	defer db.Close()
+
+	err = indexDirectoryToSQLite(db, root, root, []string{"**/outside.txt"})
+	require.NoError(t, err)
+
+	// outside.txt should be excluded
+	var count int
+	err = db.QueryRow("SELECT COUNT(*) FROM files WHERE basename = ?", "outside.txt").Scan(&count)
+	require.NoError(t, err)
+	assert.Equal(t, 0, count, "excluded file should not be in database")
+
+	// file.txt should still be present
+	err = db.QueryRow("SELECT COUNT(*) FROM files WHERE basename = ?", "file.txt").Scan(&count)
+	require.NoError(t, err)
+	assert.True(t, count > 0, "non-excluded files should be present")
 }
