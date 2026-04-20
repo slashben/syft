@@ -9,21 +9,27 @@ import (
 )
 
 func NewMetadataFromPath(path string, info os.FileInfo) file.Metadata {
+	return newMetadataFromPath(path, info, false)
+}
+
+func NewMetadataFromPathSkipMIME(path string, info os.FileInfo) file.Metadata {
+	return newMetadataFromPath(path, info, true)
+}
+
+func newMetadataFromPath(path string, info os.FileInfo, skipMIME bool) file.Metadata {
 	var mimeType string
 	uid, gid := getXid(info)
 
 	ty := file.TypeFromMode(info.Mode())
 
-	if ty == file.TypeRegular {
+	if !skipMIME && ty == file.TypeRegular {
 		usablePath := path
-		// denormalize the path back to windows so we can open the file
 		if windows.HostRunningOnWindows() {
 			usablePath = windows.FromPosix(usablePath)
 		}
 
 		f, err := os.Open(usablePath)
 		if err != nil {
-			// TODO: it may be that the file is inaccessible, however, this is not an error or a warning. In the future we need to track these as known-unknowns
 			f = nil
 		} else {
 			defer internal.CloseAndLogError(f, usablePath)
@@ -36,7 +42,6 @@ func NewMetadataFromPath(path string, info os.FileInfo) file.Metadata {
 		FileInfo: info,
 		Path:     path,
 		Type:     ty,
-		// unsupported across platforms
 		UserID:   uid,
 		GroupID:  gid,
 		MIMEType: mimeType,

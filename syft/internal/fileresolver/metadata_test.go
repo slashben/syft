@@ -2,6 +2,7 @@ package fileresolver
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,4 +49,17 @@ func TestFileMetadataFromPath(t *testing.T) {
 			assert.Equal(t, test.expectedType, actual.Type, "unexpected type for %s", test.path)
 		})
 	}
+}
+
+func TestNewMetadataFromPathSkipMIME_noMIMERead(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hello.txt")
+	require.NoError(t, os.WriteFile(path, []byte("hello"), 0o644))
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+
+	md := NewMetadataFromPathSkipMIME(path, info)
+	require.Equal(t, path, md.Path)
+	require.Equal(t, "", md.MIMEType, "skip variant must not read file content")
 }

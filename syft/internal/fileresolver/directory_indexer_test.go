@@ -487,6 +487,24 @@ func Test_relativePath(t *testing.T) {
 	}
 }
 
+func TestDirectoryIndexer_collectsExecutablesAndBasenames(t *testing.T) {
+	dir := t.TempDir()
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "pkg.json"), []byte("{}"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "tool"), []byte{0x7f, 'E', 'L', 'F', 0, 0}, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("x"), 0o644))
+
+	idx := newDirectoryIndexer(dir, "")
+	_, _, err := idx.build()
+	require.NoError(t, err)
+
+	require.Contains(t, idx.basenames, "pkg.json")
+	require.Contains(t, idx.basenames, "tool")
+	require.Contains(t, idx.basenames, "notes.txt")
+	require.Len(t, idx.executables, 1, "only the ELF file is an executable")
+	require.Equal(t, "application/x-elf", idx.executables[0].mimeType)
+}
+
 func relativePath(basePath, givenPath string) string {
 	var relPath string
 	var relErr error

@@ -834,9 +834,13 @@ func Test_directoryResolver_FilesByMIMEType(t *testing.T) {
 		expectedPaths *strset.Set
 	}{
 		{
+			// The directory indexer no longer reads file content to detect MIME types
+			// during the initial walk (skip-MIME indexing). FilesByMIMEType on the
+			// Directory resolver now returns only executables (ELF/PE/Mach-O) detected
+			// via magic bytes; plain text files return zero results.
 			fixturePath:   "./testdata/image-simple",
 			mimeType:      "text/plain",
-			expectedPaths: strset.New("file-1.txt", "file-2.txt", "target/really/nested/file-3.txt", "Dockerfile"),
+			expectedPaths: strset.New(),
 		},
 	}
 	for _, test := range tests {
@@ -1108,6 +1112,10 @@ func Test_directoryResolver_resolvesLinks(t *testing.T) {
 		expected []file.Location
 	}{
 		{
+			// The directory indexer no longer reads file content to detect MIME types
+			// during the initial walk (skip-MIME indexing). FilesByMIMEType on the
+			// Directory resolver returns only executables detected via magic bytes;
+			// plain text files return zero results.
 			name: "by mimetype",
 			runner: func(resolver file.Resolver) []file.Location {
 				// links should not show up when searching mimetype
@@ -1115,12 +1123,7 @@ func Test_directoryResolver_resolvesLinks(t *testing.T) {
 				assert.NoError(t, err)
 				return actualLocations
 			},
-			expected: []file.Location{
-				file.NewLocation("file-1.txt"),        // note: missing virtual path "file-1.txt"
-				file.NewLocation("file-3.txt"),        // note: missing virtual path "file-3.txt"
-				file.NewLocation("file-2.txt"),        // note: missing virtual path "file-2.txt"
-				file.NewLocation("parent/file-4.txt"), // note: missing virtual path "file-4.txt"
-			},
+			expected: []file.Location{},
 		},
 		{
 			name: "by glob to links",

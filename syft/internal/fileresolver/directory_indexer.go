@@ -20,6 +20,11 @@ import (
 
 type PathIndexVisitor func(string, string, os.FileInfo, error) error
 
+type executableEntry struct {
+	path     string
+	mimeType string
+}
+
 type directoryIndexer struct {
 	path              string
 	base              string
@@ -27,6 +32,8 @@ type directoryIndexer struct {
 	errPaths          map[string]error
 	tree              filetree.ReadWriter
 	index             filetree.Index
+	basenames         map[string][]string
+	executables       []executableEntry
 }
 
 func newDirectoryIndexer(path, base string, visitors ...PathIndexVisitor) *directoryIndexer {
@@ -43,7 +50,8 @@ func newDirectoryIndexer(path, base string, visitors ...PathIndexVisitor) *direc
 			},
 			visitors...,
 		),
-		errPaths: make(map[string]error),
+		errPaths:  make(map[string]error),
+		basenames: make(map[string][]string),
 	}
 
 	// these additional stateful visitors should be the first thing considered when walking / indexing
@@ -303,7 +311,7 @@ func (r *directoryIndexer) isFileAccessErr(path string, err error) bool {
 	return false
 }
 
-func (r directoryIndexer) addPathToIndex(p string, info os.FileInfo) (string, error) {
+func (r *directoryIndexer) addPathToIndex(p string, info os.FileInfo) (string, error) {
 	switch t := file.TypeFromMode(info.Mode()); t {
 	case file.TypeSymLink:
 		return r.addSymlinkToIndex(p, info)
@@ -322,20 +330,28 @@ func (r directoryIndexer) addDirectoryToIndex(p string, info os.FileInfo) error 
 		return err
 	}
 
-	metadata := NewMetadataFromPath(p, info)
+	metadata := NewMetadataFromPathSkipMIME(p, info)
 	r.index.Add(*ref, metadata)
 
 	return nil
 }
 
-func (r directoryIndexer) addFileToIndex(p string, info os.FileInfo) error {
+func (r *directoryIndexer) addFileToIndex(p string, info os.FileInfo) error {
 	ref, err := r.tree.AddFile(file.Path(p))
 	if err != nil {
 		return err
 	}
 
-	metadata := NewMetadataFromPath(p, info)
+	metadata := NewMetadataFromPathSkipMIME(p, info)
 	r.index.Add(*ref, metadata)
+
+	base := filepath.Base(p)
+	r.basenames[base] = append(r.basenames[base], p)
+	if info != nil && info.Mode().Perm()&0o111 != 0 {
+		if mt := DetectExecutableMIMEType(p); mt != "" {
+			r.executables = append(r.executables, executableEntry{path: p, mimeType: mt})
+		}
+	}
 
 	return nil
 }
@@ -416,9 +432,14 @@ func (r directoryIndexer) addSymlinkToIndex(p string, info os.FileInfo) (string,
 		targetAbsPath = filepath.Clean(filepath.Join(path.Dir(p), linkTarget))
 	}
 
-	metadata := NewMetadataFromPath(p, info)
+	metadata := NewMetadataFromPathSkipMIME(p, info)
 	metadata.LinkDestination = linkTarget
 	r.index.Add(*ref, metadata)
+
+	// Add the symlink name to the basenames index so that FilesByGlob basename
+	// fast-paths can discover symlinks by name (e.g. **/link-*).
+	base := filepath.Base(p)
+	r.basenames[base] = append(r.basenames[base], p)
 
 	// if the target path does not exist, then do not report it as a new root, or try to send
 	// syft parsing there.
