@@ -1,0 +1,12 @@
+{
+  "image_dir": "/tmp/extracted-gitlab-ee/",
+  "syft_version": "v1.32.0",
+  "parallelism": 1,
+  "duration_ms": 52762,
+  "peak_rss_bytes": 1672417280,
+  "peak_heap_inuse_bytes": 1347248128,
+  "total_alloc_bytes": 22037667144,
+  "num_gc": 145,
+  "packages_found": 17457,
+  "timestamp": "2026-04-14T23:55:53.664479295+03:00"
+}

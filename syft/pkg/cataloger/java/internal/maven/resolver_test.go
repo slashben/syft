@@ -273,7 +273,7 @@ func Test_mavenResolverRemote(t *testing.T) {
 }
 
 func Test_relativePathParent(t *testing.T) {
-	resolver, err := fileresolver.NewFromDirectory("testdata/local", "")
+	resolver, err := fileresolver.NewFromDirectory("testdata/local", "", nil)
 	require.NoError(t, err)
 
 	ctx := context.Background()
